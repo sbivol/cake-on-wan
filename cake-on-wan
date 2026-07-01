@@ -1,0 +1,91 @@
+#!/bin/sh
+
+# Set up an IFB interface and configure TC for CAKE
+# Copyright © 2026 Sergiu Bivol <sergiu@cip.md>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+set -eu
+
+# CLI arguments processing
+VALID_ARGS=$(getopt -o d:hi:u:v --long download:,help,interface:,upload:,verbose -- "$@")
+[ $? -ne 0 ] && exit 1
+eval set -- "$VALID_ARGS"
+while [ : ]; do
+	case "$1" in
+		-d | --download)
+			download="$2"
+			shift 2
+			;;
+		-h | --help)
+			echo "Usage: cake-on-wan [-d, --download BANDWIDTH] [-h, --help] [-i, --interface IFACE] [-u, --upload BANDWIDTH] [-v, --verbose]\nExample: cake-on-wan -i wan1 -d 50mbit -u 40mbit"
+			exit 0
+			;;
+		-i | --interface)
+			iface="$2"
+			shift 2
+			;;
+		-u | --upload)
+			upload="$2"
+			shift 2
+			;;
+		-v | --verbose)
+			verbose="true"
+			shift
+			;;
+		--)
+			shift;
+			break
+			;;
+	esac
+done
+
+if [ -z "${iface:-}" ]; then
+	echo "No interface name provided"
+	exit 1
+fi
+
+if [ -z "${download:-}" ]; then
+	download="100mbit"
+	echo "No download bandwidth provided, using default: ${download}"
+fi
+
+
+if [ -z "${upload:-}" ]; then
+	upload="100mbit"
+	echo "No upload bandwidth provided, using default: ${upload}"
+fi
+
+if ip link show ${iface} > /dev/null; then
+	# Upload
+	[ -n "${verbose:-}" ] && echo "Setting cake qdisc for upload on ${iface}"
+	sudo tc qdisc replace dev ${iface} root cake bandwidth ${upload}
+
+	# Download
+	if ! ip link show ifb4${iface} > /dev/null; then
+		[ -n "${verbose:-}" ] && echo "Creating new IFB interface ifb4${iface}"
+		sudo ip link add name ifb4${iface} type ifb
+	fi
+	sudo tc qdisc del dev ${iface} ingress 2> /dev/null || :
+	sudo tc qdisc add dev ${iface} handle ffff: ingress
+	sudo tc qdisc del dev ifb4${iface} root 2> /dev/null || :
+	[ -n "${verbose:-}" ] && echo "Setting cake qdisc for download on ifb${iface}"
+	sudo tc qdisc add dev ifb4${iface} root cake bandwidth ${download} besteffort
+	sudo ip link set ifb4${iface} up
+	sudo tc filter add dev ${iface} parent ffff: matchall action mirred egress redirect dev ifb4${iface}
+else
+	exit 1
+fi
+
+# vim: noet ts=4
