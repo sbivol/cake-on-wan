@@ -1,0 +1,15 @@
+[Unit]
+Description=Set up an IFB interface and configure TC for CAKE on %I
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+
+[Service]
+ExecStart=cake-on-wan -i %I -u 100mbit -d 100mbit
+Restart=on-failure
+RestartMode=direct
+RestartSec=5
+TimeoutStopSec=10
+StandardOutput=journal
+
+[Install]
+WantedBy=sys-subsystem-net-devices-%i.device
