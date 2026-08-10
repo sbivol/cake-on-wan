@@ -18,6 +18,11 @@
 
 set -eu
 
+if [ $(id -u) -ne 0 ]; then
+	echo "This program needs to be run as root"
+	exit 1
+fi
+
 # CLI arguments processing
 VALID_ARGS=$(getopt -o d:hi:u:v --long download:,help,interface:,upload:,verbose -- "$@")
 [ $? -ne 0 ] && exit 1
@@ -70,20 +75,20 @@ fi
 if ip link show ${iface} > /dev/null; then
 	# Upload
 	[ -n "${verbose:-}" ] && echo "Setting cake qdisc for upload on ${iface}"
-	sudo tc qdisc replace dev ${iface} root cake bandwidth ${upload}
+	tc qdisc replace dev ${iface} root cake bandwidth ${upload}
 
 	# Download
 	if ! ip link show ifb4${iface} > /dev/null; then
 		[ -n "${verbose:-}" ] && echo "Creating new IFB interface ifb4${iface}"
-		sudo ip link add name ifb4${iface} type ifb
+		ip link add name ifb4${iface} type ifb
 	fi
-	sudo tc qdisc del dev ${iface} ingress 2> /dev/null || :
-	sudo tc qdisc add dev ${iface} handle ffff: ingress
-	sudo tc qdisc del dev ifb4${iface} root 2> /dev/null || :
+	tc qdisc del dev ${iface} ingress 2> /dev/null || :
+	tc qdisc add dev ${iface} handle ffff: ingress
+	tc qdisc del dev ifb4${iface} root 2> /dev/null || :
 	[ -n "${verbose:-}" ] && echo "Setting cake qdisc for download on ifb${iface}"
-	sudo tc qdisc add dev ifb4${iface} root cake bandwidth ${download} besteffort
-	sudo ip link set ifb4${iface} up
-	sudo tc filter add dev ${iface} parent ffff: matchall action mirred egress redirect dev ifb4${iface}
+	tc qdisc add dev ifb4${iface} root cake bandwidth ${download} besteffort
+	ip link set ifb4${iface} up
+	tc filter add dev ${iface} parent ffff: matchall action mirred egress redirect dev ifb4${iface}
 else
 	exit 1
 fi
